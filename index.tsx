@@ -49,7 +49,7 @@ const resultsToggle = document.getElementById('resultsToggle') as HTMLElement;
 
 // App State
 let selectedDifficulty = 'medium';
-let selectedModel = 'gemini-3-flash-preview';
+let selectedModel = 'gemini-3.5-flash-lite';
 let viewedCards = new Set<number>();
 let currentDeck: GenerationResponse | null = null;
 let currentTopic = "";
@@ -182,9 +182,9 @@ function startLoadingSimulation() {
   let progress = 0;
   const stages = [
     { threshold: 15, msg: "Connecting..." },
-    { threshold: 35, msg: "Searching..." },
+    { threshold: 35, msg: "Preparing..." },
     { threshold: 60, msg: "Reasoning..." },
-    { threshold: 85, msg: "Verifying..." },
+    { threshold: 85, msg: "Organizing..." },
     { threshold: 99, msg: "Polishing..." }
   ];
 
@@ -318,12 +318,12 @@ async function handleGenerate(isRegenerate = false) {
       Difficulty: ${selectedDifficulty.toUpperCase()}.
 
       CRITICAL TASK: 
-      1. Provide a comprehensive 'overview' summary of the subject grounded EXCLUSIVELY in factual, verified research. 
+      1. Provide a comprehensive 'overview' summary of the subject based on reliable, established knowledge.
       2. Provide 'overviewSources' (2-3 links) to reliable academic or established news sources.
-      3. Generate exactly ${quantity} info cards with verified 'term', 'definition', and specific verified 'sources' for EACH.
+      3. Generate exactly ${quantity} info cards with accurate 'term', 'definition', and known reliable 'sources' for EACH; omit any source whose URL you do not know.
       
       ACCURACY WARNING: 
-      Strictly avoid hallucinations. If you are unsure about a specific detail or source, omit it rather than providing incorrect information. All content must be educational and accurate.
+      Strictly avoid hallucinations. If you are unsure about a specific detail or source, omit it rather than providing incorrect information. All content must be educational and accurate. Live web search is unavailable; do not claim to have searched or verified sources in real time.
 
       ${avoidListStr}
       Focus on fresh content, alternative perspectives, or deeper concepts related to the subject.
@@ -335,7 +335,6 @@ async function handleGenerate(isRegenerate = false) {
       contents: `Generate ${isRegenerate ? 'a fresh set of' : 'a mastery'} deck for: ${topic}`,
       config: {
         systemInstruction,
-        tools: [{ googleSearch: {} }],
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.OBJECT,
@@ -402,10 +401,9 @@ async function handleMoreInfo() {
     const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
     const response = await ai.models.generateContent({
       model: selectedModel,
-      contents: `Provide more advanced or niche historical/technical information about: ${currentTopic}. Focus on depth and factual verification.`,
+      contents: `Provide more advanced or niche historical/technical information about: ${currentTopic}. Focus on depth and established knowledge. Live web search is unavailable; do not claim real-time verification.`,
       config: {
-        tools: [{ googleSearch: {} }],
-        systemInstruction: "You are extending a study overview. Provide only the new, verified information. Keep it under 150 words."
+        systemInstruction: "You are extending a study overview. Provide only the new, well-established information. Keep it under 150 words."
       }
     });
 
@@ -458,7 +456,6 @@ async function handleTenMore() {
       contents: `Generate 10 additional cards for the ${currentTopic} deck.`,
       config: {
         systemInstruction,
-        tools: [{ googleSearch: {} }],
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.OBJECT,
