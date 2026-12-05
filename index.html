@@ -90,6 +90,24 @@
         </div>
       </div>
 
+      <section class="usage-panel" aria-labelledby="usageHeading">
+        <div class="panel-heading"><div><h2 id="usageHeading">AI usage</h2><p>Shared free allowance across this app</p></div><span class="free-badge">FREE MODEL</span></div>
+        <div class="usage-grid">
+          <div class="usage-item"><label for="dailyUsage">Requests today</label><strong id="dailyUsageValue">— / 500</strong><progress id="dailyUsage" value="0" max="500"></progress><span id="dailyUsageRemaining">Connecting…</span></div>
+          <div class="usage-item"><label for="minuteUsage">Requests · last 60 seconds</label><strong id="minuteUsageValue">— / 15</strong><progress id="minuteUsage" value="0" max="15"></progress><span id="minuteUsageRemaining">Connecting…</span></div>
+          <div class="usage-item"><label for="tokenUsage">Input tokens · last 60 seconds</label><strong id="tokenUsageValue">— / 250,000</strong><progress id="tokenUsage" value="0" max="250000"></progress><span id="tokenUsageRemaining">Connecting…</span></div>
+        </div>
+        <p id="usageStatus" class="panel-note" role="status">Loading shared usage…</p>
+        <p class="panel-note">App request attempts are counted, including failures. Tokens use Google’s reported input count after each response. Earlier requests and calls made outside this app are not included. <a href="https://aistudio.google.com/rate-limit?project=mastery-deck-free-570795" target="_blank" rel="noopener noreferrer">Google quota dashboard ↗</a></p>
+      </section>
+
+      <section class="library-panel" aria-labelledby="libraryHeading">
+        <div class="panel-heading"><div><h2 id="libraryHeading">Deck library <span id="libraryCount">0</span></h2><p>Saved in this browser · reopen without using AI</p></div><button id="saveDeckButton" class="library-button" disabled>Save current deck</button></div>
+        <label class="sr-only" for="librarySearch">Search saved decks</label><input id="librarySearch" class="library-search" type="search" placeholder="Search saved decks…" />
+        <p id="libraryStatus" class="panel-note" role="status">Generated decks are saved automatically. Clear Subject keeps your library.</p>
+        <div id="libraryList" class="library-list"></div>
+      </section>
+
       <section id="overviewSection" class="overview-section is-collapsed">
         <div class="overview-header-clickable" id="overviewToggle">
           <div class="results-title-group" style="padding: 24px;">

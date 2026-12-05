@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import { GoogleGenAI, Type } from '@google/genai';
+import { refreshUsage, startUsageMeter } from './usage';
 
 interface FlashcardSource {
   url: string;
@@ -49,12 +50,139 @@ const resultsToggle = document.getElementById('resultsToggle') as HTMLElement;
 
 // App State
 let selectedDifficulty = 'medium';
+let deckDifficulty = 'medium';
 let selectedModel = 'gemini-3.5-flash-lite';
 let viewedCards = new Set<number>();
 let currentDeck: GenerationResponse | null = null;
 let currentTopic = "";
 let loadingInterval: number | null = null;
 let usedTerms = new Set<string>();
+let activeDeckId: string | null = null;
+let aiBusy = false;
+
+interface SavedDeck {
+  id: string; name: string; topic: string; difficulty: string;
+  deck: GenerationResponse; viewed: number[]; updatedAt: string;
+}
+const libraryKey = 'study_deck_library_v1';
+const libraryList = document.getElementById('libraryList')!;
+const librarySearch = document.getElementById('librarySearch') as HTMLInputElement;
+const libraryStatus = document.getElementById('libraryStatus')!;
+const saveDeckButton = document.getElementById('saveDeckButton') as HTMLButtonElement;
+
+function readLibrary(): SavedDeck[] {
+  const entries = JSON.parse(localStorage.getItem(libraryKey) || '[]');
+  if (!Array.isArray(entries)) throw new Error('Saved library is not readable.');
+  return entries.filter(e => e && typeof e.id === 'string' && typeof e.name === 'string' &&
+    typeof e.topic === 'string' && e.deck && Array.isArray(e.deck.flashcards) && Array.isArray(e.viewed));
+}
+
+function writeLibrary(entries: SavedDeck[]) {
+  localStorage.setItem(libraryKey, JSON.stringify(entries));
+  renderLibrary();
+}
+
+function persistActiveDeck() {
+  if (!currentDeck) return;
+  const entries = readLibrary();
+  const previous = entries.find(e => e.id === activeDeckId);
+  const entry: SavedDeck = {
+    id: previous?.id || crypto.randomUUID(), name: previous?.name || currentTopic,
+    topic: currentTopic, difficulty: deckDifficulty, deck: structuredClone(currentDeck),
+    viewed: Array.from(viewedCards), updatedAt: new Date().toISOString()
+  };
+  // Write first: a full browser storage must not falsely report a successful save.
+  localStorage.setItem(libraryKey, JSON.stringify([entry, ...entries.filter(e => e.id !== entry.id)]));
+  activeDeckId = entry.id;
+  libraryStatus.textContent = `Saved “${entry.name}” in this browser. Clear Subject keeps your library.`;
+  renderLibrary();
+}
+
+function openSavedDeck(entry: SavedDeck) {
+  if (aiBusy) return;
+  currentDeck = structuredClone(entry.deck);
+  currentTopic = entry.topic;
+  activeDeckId = entry.id;
+  selectedDifficulty = entry.difficulty || 'medium';
+  deckDifficulty = selectedDifficulty;
+  viewedCards = new Set(entry.viewed.filter(i => i >= 0 && i < currentDeck!.flashcards.length));
+  usedTerms = new Set(currentDeck.flashcards.map(card => card.term.toLowerCase()));
+  topicInput.value = currentTopic;
+  difficultyButtons.forEach(btn => btn.classList.toggle('active', (btn as HTMLButtonElement).dataset.level === selectedDifficulty));
+  renderDeck(currentDeck, currentTopic);
+  overviewSection.classList.remove('is-collapsed');
+  resultsSection.classList.remove('is-collapsed');
+  regenerateCardsButton.classList.remove('hidden');
+  tenMoreButton.classList.remove('hidden');
+  saveSession(currentTopic);
+  libraryStatus.textContent = `Opened “${entry.name}”. No AI request used.`;
+}
+
+function renderLibrary() {
+  saveDeckButton.disabled = !currentDeck || aiBusy;
+  libraryList.replaceChildren();
+  try {
+    const entries = readLibrary();
+    document.getElementById('libraryCount')!.textContent = `${entries.length}`;
+    const query = librarySearch.value.trim().toLowerCase();
+    const matches = entries.filter(e => `${e.name} ${e.topic}`.toLowerCase().includes(query));
+    if (!matches.length) {
+      const empty = document.createElement('p'); empty.className = 'library-empty';
+      empty.textContent = entries.length ? 'No saved decks match your search.' : 'Your saved decks will appear here after you generate a deck.';
+      libraryList.appendChild(empty);
+    }
+    for (const entry of matches) {
+      const card = document.createElement('article');
+      card.className = `saved-deck${activeDeckId === entry.id ? ' is-current' : ''}`;
+      const name = document.createElement('h3'); name.textContent = entry.name;
+      const details = document.createElement('p');
+      details.textContent = `${entry.deck.flashcards.length} cards · ${entry.viewed.length} reviewed · ${entry.difficulty || 'medium'}`;
+      const updated = document.createElement('p');
+      updated.textContent = `Saved ${new Date(entry.updatedAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}${activeDeckId === entry.id ? ' · Current deck' : ''}`;
+      const actions = document.createElement('div'); actions.className = 'deck-actions';
+      const action = (label: string, run: () => void, danger = false) => {
+        const button = document.createElement('button'); button.className = `library-button${danger ? ' danger' : ''}`;
+        button.textContent = label; button.disabled = aiBusy;
+        button.setAttribute('aria-label', `${label} ${entry.name}`);
+        button.addEventListener('click', () => { try { run(); } catch { libraryStatus.textContent = 'Could not update your library. Browser storage may be full or unavailable.'; } });
+        actions.appendChild(button);
+      };
+      action('Open', () => openSavedDeck(entry));
+      action('Rename', () => {
+        const name = window.prompt('Deck name', entry.name)?.trim().slice(0, 120);
+        if (!name) return;
+        writeLibrary(readLibrary().map(e => e.id === entry.id ? { ...e, name } : e));
+        libraryStatus.textContent = `Renamed deck to “${name}”.`;
+      });
+      action('Delete', () => {
+        if (!window.confirm(`Delete “${entry.name}” from this browser’s library?`)) return;
+        writeLibrary(readLibrary().filter(e => e.id !== entry.id));
+        if (activeDeckId === entry.id) { activeDeckId = null; currentDeck = null; performDeepClear(); }
+        libraryStatus.textContent = `Deleted “${entry.name}” from the library.`;
+      }, true);
+      card.append(name, details, updated, actions); libraryList.appendChild(card);
+    }
+  } catch { libraryStatus.textContent = 'Your library could not be read. Enable browser storage to save decks.'; }
+}
+
+function setAiBusy(value: boolean) {
+  aiBusy = value;
+  for (const button of [generateButton, regenerateCardsButton, moreInfoButton, tenMoreButton, clearSubjectButton]) button.disabled = value;
+  difficultyButtons.forEach(button => { (button as HTMLButtonElement).disabled = value; });
+  quantitySelector.disabled = value;
+  renderLibrary();
+}
+
+function aiClient() {
+  return new GoogleGenAI({ apiKey: 'server-managed', httpOptions: { baseUrl: `${window.location.origin}/api-proxy` } });
+}
+
+function showAiError(error: unknown) {
+  let message = error instanceof Error ? error.message : 'Generation failed. Please try again.';
+  try { message = JSON.parse(message.slice(message.indexOf('{'))).error?.message || message; } catch { /* Plain error message. */ }
+  errorMessage.textContent = message;
+  errorMessage.style.color = 'var(--accent-orange)';
+}
 
 /**
  * Robustly resets the entire application state and UI.
@@ -72,6 +200,7 @@ function performDeepClear() {
   usedTerms.clear();
   currentDeck = null;
   currentTopic = "";
+  activeDeckId = null;
   if (loadingInterval) {
     clearInterval(loadingInterval);
     loadingInterval = null;
@@ -106,6 +235,7 @@ function performDeepClear() {
   
   // 6. Focus restoration
   generateButton.disabled = false;
+  renderLibrary();
   topicInput.focus();
 }
 
@@ -128,6 +258,11 @@ function init() {
       
       currentDeck = data.deck;
       currentTopic = data.topic;
+      activeDeckId = data.deckId || null;
+      selectedDifficulty = data.difficulty || 'medium';
+      deckDifficulty = selectedDifficulty;
+      topicInput.value = currentTopic;
+      difficultyButtons.forEach(btn => btn.classList.toggle('active', (btn as HTMLButtonElement).dataset.level === selectedDifficulty));
       renderDeck(data.deck, data.topic);
       regenerateCardsButton.classList.remove('hidden');
       tenMoreButton.classList.remove('hidden');
@@ -135,10 +270,13 @@ function init() {
       // Auto-expand on restoration if content exists
       overviewSection.classList.remove('is-collapsed');
       resultsSection.classList.remove('is-collapsed');
+      saveSession(currentTopic);
     } catch (e) {
       console.error("Failed to restore session", e);
     }
   }
+  renderLibrary();
+  startUsageMeter();
 }
 
 function updateThemeIcon(theme: string) {
@@ -148,9 +286,12 @@ function updateThemeIcon(theme: string) {
 
 function saveSession(topic: string) {
   if (currentDeck) {
-    localStorage.setItem('study_deck_session', JSON.stringify({ topic, deck: currentDeck }));
-    localStorage.setItem('study_deck_viewed', JSON.stringify(Array.from(viewedCards)));
-    localStorage.setItem('study_deck_used_terms', JSON.stringify(Array.from(usedTerms)));
+    try {
+      persistActiveDeck();
+      localStorage.setItem('study_deck_session', JSON.stringify({ topic, deck: currentDeck, deckId: activeDeckId, difficulty: deckDifficulty }));
+      localStorage.setItem('study_deck_viewed', JSON.stringify(Array.from(viewedCards)));
+      localStorage.setItem('study_deck_used_terms', JSON.stringify(Array.from(usedTerms)));
+    } catch { libraryStatus.textContent = 'This deck could not be saved. Browser storage may be full or unavailable; keep this page open.'; }
   }
 }
 
@@ -303,10 +444,10 @@ async function handleGenerate(isRegenerate = false) {
   }
   
   startLoadingSimulation();
-  currentTopic = topic;
+  setAiBusy(true);
 
   try {
-    const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+    const ai = aiClient();
     
     // Construct avoid list
     const avoidListStr = Array.from(usedTerms).length > 0 
@@ -367,6 +508,9 @@ async function handleGenerate(isRegenerate = false) {
     // Add new terms to usedTerms
     data.flashcards.forEach(card => usedTerms.add(card.term.toLowerCase()));
 
+    if (!isRegenerate) activeDeckId = null;
+    deckDifficulty = selectedDifficulty;
+    currentTopic = topic;
     currentDeck = data;
     viewedCards.clear();
     renderDeck(data, topic);
@@ -382,11 +526,10 @@ async function handleGenerate(isRegenerate = false) {
   } catch (error: any) {
     console.error(error);
     stopLoadingSimulation();
-    errorMessage.textContent = `API Error: ${error.message}`;
-    errorMessage.style.color = 'var(--accent-orange)';
+    showAiError(error);
   } finally {
-    generateButton.disabled = false;
-    regenerateCardsButton.disabled = false;
+    setAiBusy(false);
+    void refreshUsage();
   }
 }
 
@@ -394,11 +537,12 @@ async function handleMoreInfo() {
   if (!currentTopic || moreInfoButton.disabled) return;
   
   moreInfoButton.disabled = true;
+  setAiBusy(true);
   const originalHtml = moreInfoButton.innerHTML;
   moreInfoButton.innerHTML = `<span class="material-symbols-rounded" style="animation: spin 1s infinite linear;">sync</span> Researching...`;
   
   try {
-    const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+    const ai = aiClient();
     const response = await ai.models.generateContent({
       model: selectedModel,
       contents: `Provide more advanced or niche historical/technical information about: ${currentTopic}. Focus on depth and established knowledge. Live web search is unavailable; do not claim real-time verification.`,
@@ -421,8 +565,10 @@ async function handleMoreInfo() {
     }
   } catch (e) {
     console.error("Failed to fetch more info", e);
+    showAiError(e);
   } finally {
-    moreInfoButton.disabled = false;
+    setAiBusy(false);
+    void refreshUsage();
     moreInfoButton.innerHTML = originalHtml;
   }
 }
@@ -431,11 +577,12 @@ async function handleTenMore() {
   if (!currentTopic || !currentDeck || tenMoreButton.disabled) return;
   
   tenMoreButton.disabled = true;
+  setAiBusy(true);
   const originalHtml = tenMoreButton.innerHTML;
   tenMoreButton.innerHTML = `<span class="material-symbols-rounded" style="animation: spin 1s infinite linear;">sync</span> Growing Deck...`;
   
   try {
-    const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+    const ai = aiClient();
     
     const avoidListStr = `DO NOT use or repeat any of these terms: ${Array.from(usedTerms).join(', ')}.`;
 
@@ -496,8 +643,10 @@ async function handleTenMore() {
     
   } catch (e) {
     console.error("Failed to fetch 10 more cards", e);
+    showAiError(e);
   } finally {
-    tenMoreButton.disabled = false;
+    setAiBusy(false);
+    void refreshUsage();
     tenMoreButton.innerHTML = originalHtml;
   }
 }
@@ -505,7 +654,7 @@ async function handleTenMore() {
 // Global Event Listeners
 themeToggle.addEventListener('click', () => {
   const current = document.body.className;
-  const next = current === 'dark-mode' ? 'light-mode' : 'dark_mode';
+  const next = current === 'dark-mode' ? 'light-mode' : 'dark-mode';
   document.body.className = next;
   localStorage.setItem('study_deck_theme', next);
   updateThemeIcon(next);
@@ -551,4 +700,7 @@ topicInput.addEventListener('keydown', (e) => {
 });
 
 // Initialize app
+librarySearch.addEventListener('input', renderLibrary);
+saveDeckButton.addEventListener('click', () => saveSession(currentTopic));
+window.addEventListener('storage', event => { if (event.key === libraryKey) renderLibrary(); });
 init();
