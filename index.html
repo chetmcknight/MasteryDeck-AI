@@ -43,6 +43,25 @@
               <option value="50">50 Cards</option>
             </select>
           </div>
+          <div class="selector-group usage-group">
+            <span class="selector-label">AI usage</span>
+            <details class="usage-menu" id="usageMenu">
+              <summary class="usage-compact" aria-label="AI usage: daily requests, requests per minute, and input tokens per minute. Open for details.">
+                <span class="usage-mini"><label for="dailyUsage" title="Requests today">Day</label><strong id="dailyUsageValue">— / 500</strong><progress id="dailyUsage" value="0" max="500"></progress></span>
+                <span class="usage-mini"><label for="minuteUsage" title="Requests in the last 60 seconds">Min</label><strong id="minuteUsageValue">— / 15</strong><progress id="minuteUsage" value="0" max="15"></progress></span>
+                <span class="usage-mini"><label for="tokenUsage" title="Input tokens in the last 60 seconds">Tokens/min</label><strong id="tokenUsageValue">— / 250K</strong><progress id="tokenUsage" value="0" max="250000"></progress></span>
+              </summary>
+              <div class="usage-popover">
+                <h2>Shared AI allowance</h2>
+                <p>Daily requests: <span id="dailyUsageRemaining">Connecting…</span></p>
+                <p>Requests in the last 60 seconds: <span id="minuteUsageRemaining">Connecting…</span></p>
+                <p>Input tokens in the last 60 seconds: <span id="tokenUsageRemaining">Connecting…</span></p>
+                <p id="usageStatus" class="panel-note" role="status">Loading shared usage…</p>
+                <p class="panel-note">Includes app request attempts and Google-reported input tokens. Earlier requests and calls outside this app are excluded.</p>
+                <a href="https://aistudio.google.com/rate-limit?project=mastery-deck-free-570795" target="_blank" rel="noopener noreferrer">Google quota dashboard ↗</a>
+              </div>
+            </details>
+          </div>
           <div class="selector-group theme-group">
             <span class="selector-label">Theme</span>
             <button id="themeToggle" class="theme-btn" title="Toggle Appearance">
@@ -89,17 +108,6 @@
           </button>
         </div>
       </div>
-
-      <section class="usage-panel" aria-labelledby="usageHeading">
-        <div class="panel-heading"><div><h2 id="usageHeading">AI usage</h2><p>Shared free allowance across this app</p></div><span class="free-badge">FREE MODEL</span></div>
-        <div class="usage-grid">
-          <div class="usage-item"><label for="dailyUsage">Requests today</label><strong id="dailyUsageValue">— / 500</strong><progress id="dailyUsage" value="0" max="500"></progress><span id="dailyUsageRemaining">Connecting…</span></div>
-          <div class="usage-item"><label for="minuteUsage">Requests · last 60 seconds</label><strong id="minuteUsageValue">— / 15</strong><progress id="minuteUsage" value="0" max="15"></progress><span id="minuteUsageRemaining">Connecting…</span></div>
-          <div class="usage-item"><label for="tokenUsage">Input tokens · last 60 seconds</label><strong id="tokenUsageValue">— / 250,000</strong><progress id="tokenUsage" value="0" max="250000"></progress><span id="tokenUsageRemaining">Connecting…</span></div>
-        </div>
-        <p id="usageStatus" class="panel-note" role="status">Loading shared usage…</p>
-        <p class="panel-note">App request attempts are counted, including failures. Tokens use Google’s reported input count after each response. Earlier requests and calls made outside this app are not included. <a href="https://aistudio.google.com/rate-limit?project=mastery-deck-free-570795" target="_blank" rel="noopener noreferrer">Google quota dashboard ↗</a></p>
-      </section>
 
       <section class="library-panel" aria-labelledby="libraryHeading">
         <div class="panel-heading"><div><h2 id="libraryHeading">Deck library <span id="libraryCount">0</span></h2><p>Saved in this browser · reopen without using AI</p></div><button id="saveDeckButton" class="library-button" disabled>Save current deck</button></div>

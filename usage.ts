@@ -5,6 +5,7 @@ type Usage = {
   limits: { dailyRequests: number; minuteRequests: number; minuteInputTokens: number };
 };
 
+const compactNumber = (value: number) => new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(value);
 let pending: Promise<void> | null = null;
 export function refreshUsage(): Promise<void> {
   if (pending) return pending;
@@ -23,7 +24,7 @@ export function refreshUsage(): Promise<void> {
         meter.max = limit; meter.value = used;
         meter.setAttribute('aria-label', `${used.toLocaleString()} of ${limit.toLocaleString()} used`);
         meter.parentElement!.classList.toggle('near-limit', used / limit >= .8);
-        document.getElementById(`${id}UsageValue`)!.textContent = `${used.toLocaleString()} / ${limit.toLocaleString()}`;
+        document.getElementById(`${id}UsageValue`)!.textContent = `${id === 'token' ? compactNumber(used) : used.toLocaleString()} / ${id === 'token' ? compactNumber(limit) : limit.toLocaleString()}`;
         document.getElementById(`${id}UsageRemaining`)!.textContent = `${Math.max(0, limit - used).toLocaleString()} remaining${id === 'token' && data.pendingRequests ? ' · awaiting token count' : ''}`;
       }
       const started = new Date(data.trackedSince).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -37,6 +38,9 @@ export function refreshUsage(): Promise<void> {
 }
 
 export function startUsageMeter() {
+  const menu = document.getElementById('usageMenu') as HTMLDetailsElement;
+  document.addEventListener('click', event => { if (!menu.contains(event.target as Node)) menu.open = false; });
+  menu.addEventListener('keydown', event => { if (event.key === 'Escape') { menu.open = false; menu.querySelector('summary')!.focus(); } });
   void refreshUsage();
   window.setInterval(() => { if (!document.hidden) void refreshUsage(); }, 15000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void refreshUsage(); });
